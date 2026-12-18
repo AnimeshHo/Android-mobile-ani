@@ -31,7 +31,10 @@ At the end of each working session, append a short entry to [SESSION_LOG.md](SES
 - Wi-Fi calling mode and preferred network type can't be read or set over ADB (siminfo is phone-UID only); the user changes them in Settings → SIM cards & mobile networks → Jio.
 - Xiaomi blocks ADB uninstall of some preloads with `Failure [-1000]` (logcat: `PKMSImpl: MIUILOG- can't uninstall pkg`). Fall back to `pm disable-user --user 0 <pkg>` (restore: `pm enable <pkg>`).
 
+- The Redmi 13 has **no barometer**: altitude comes only from GPS. Xiaomi Compass shows lat/lon but no altitude on this phone.
+
 ## Related locations (Redmi)
+- Own app **Altitude** (`com.animeshho.altitude`, added 2026-12-19 for the Sikkim trip): source `apps/altitude` (see its README). It shows GPS height above sea level via `AltitudeConverter` (H = h − N). Keep `apps/altitude/keystore/` + `keystore.properties` (backup: `D:\PhoneBackups\app-signing-keys\altitude\`).
 - Call-recording backup (2026-12-18, 4,373 mp3, MD5-verified): `D:\PhoneBackups\Redmi13\call_rec_2026-12-18\`. On the phone: `/sdcard/MIUI/sound_recorder/call_rec/`, names `Name(0091XXXXXXXXXX)_YYYYMMDDhhmmss.mp3`. `.backup/call_rec` is the recorder's own mirror; the user chose to keep it. The Sound Recorder debug log regrows and is safe to empty.
 - Own app **Signal Bar** (`com.animeshho.signalbar`): source `apps/signal-bar` (see its README). It shows the real signal as a status-bar overlay icon. Keep `apps/signal-bar/keystore/` + `keystore.properties`: updates must use the same key. Build with `JAVA_HOME=C:\Program Files\Android\Android Studio\jbr`, `gradlew assembleRelease`.
 - Network findings: [reports/2026-12-18-redmi-network-and-work-apps.md](reports/2026-12-18-redmi-network-and-work-apps.md). Home Wi-Fi: SSIDs "ATH" (5 GHz) and "ATHBroadband" (2.4 GHz, separate AP) on the same LAN; single Jio SIM, weak 5G SA indoors.

@@ -19,6 +19,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -28,6 +31,7 @@ import android.widget.TextView
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
@@ -54,9 +58,33 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var actionBtn: Button
     private lateinit var mapsBtn: Button
 
+    private lateinit var satSummary: TextView
+    private lateinit var satList: TextView
+
     private var fix: Location? = null
     private var satsUsed = 0
     private var satsSeen = 0
+    private var sats: List<Sat> = emptyList()
+
+    /** One satellite as GnssStatus reports it; cn0 = signal-to-noise density in dB-Hz (0 = not heard). */
+    private data class Sat(
+        val type: Int, val svid: Int, val cn0: Float, val elev: Float, val azim: Float, val used: Boolean
+    )
+
+    /** A satellite system and the country/union that runs it. */
+    private data class Sys(val order: Int, val name: String, val owner: String, val flag: String, val prefix: String)
+
+    private val systems = listOf(
+        GnssStatus.CONSTELLATION_GPS to Sys(0, "GPS", "USA", "🇺🇸", "G"),
+        GnssStatus.CONSTELLATION_GLONASS to Sys(1, "GLONASS", "Russia", "🇷🇺", "R"),
+        GnssStatus.CONSTELLATION_GALILEO to Sys(2, "Galileo", "EU", "🇪🇺", "E"),
+        GnssStatus.CONSTELLATION_BEIDOU to Sys(3, "BeiDou", "China", "🇨🇳", "C"),
+        GnssStatus.CONSTELLATION_QZSS to Sys(4, "QZSS", "Japan", "🇯🇵", "J"),
+        GnssStatus.CONSTELLATION_IRNSS to Sys(5, "NavIC", "India", "🇮🇳", "I"),
+        GnssStatus.CONSTELLATION_SBAS to Sys(6, "SBAS", "augmentation", "🛰️", "S"),
+    ).toMap()
+
+    private fun sys(type: Int) = systems[type] ?: Sys(7, "Other", "?", "🛰️", "?")
     private var listening = false
     private var askedPermission = false
     private var action = Action.NONE
@@ -73,15 +101,28 @@ class MainActivity : Activity(), LocationListener {
 
     private val gnss = object : GnssStatus.Callback() {
         override fun onSatelliteStatusChanged(status: GnssStatus) {
-            var used = 0
-            for (i in 0 until status.satelliteCount) if (status.usedInFix(i)) used++
-            satsUsed = used
-            satsSeen = status.satelliteCount
+            // A dual-band receiver lists a satellite once per frequency (L1, L5): merge by system + ID.
+            val bySat = LinkedHashMap<Long, Sat>()
+            for (i in 0 until status.satelliteCount) {
+                val s = Sat(
+                    status.getConstellationType(i), status.getSvid(i), status.getCn0DbHz(i),
+                    status.getElevationDegrees(i), status.getAzimuthDegrees(i), status.usedInFix(i)
+                )
+                val key = s.type * 1000L + s.svid
+                val prev = bySat[key]
+                bySat[key] = if (prev == null) s else prev.copy(cn0 = max(prev.cn0, s.cn0), used = prev.used || s.used)
+            }
+            sats = bySat.values.toList()
+            satsUsed = sats.count { it.used }
+            satsSeen = sats.size
+            renderSats()
         }
 
         override fun onStopped() {
+            sats = emptyList()
             satsUsed = 0
             satsSeen = 0
+            renderSats()
         }
     }
 
@@ -257,7 +298,76 @@ class MainActivity : Activity(), LocationListener {
         detailText.text = sb.toString()
     }
 
-    private fun m(v: Double) = "%.1f m".format(Locale.US, v).replace('-', '−')
+    // ---- Satellites -----------------------------------------------------------------------
+
+    private fun renderSats() {
+        if (!::satList.isInitialized) return
+        if (sats.isEmpty()) {
+            satSummary.text = if (listening) "Waiting for satellite data…" else "GPS is off."
+            satList.text = ""
+            return
+        }
+
+        // Per system: the six main systems always (so a missing one, e.g. NavIC, is visible), others if present.
+        // Compact table (about 36 columns) so each system stays on one line on a phone screen.
+        val summary = StringBuilder()
+        val groups = sats.groupBy { sys(it.type) }
+        val shown = (systems.values.filter { it.order <= 5 } + groups.keys).distinct().sortedBy { it.order }
+        summary.append("   %-8s %-7s %4s %5s %4s\n".format(Locale.US, "System", "Owner", "used", "heard", "view"))
+        for (sy in shown) {
+            val g = groups[sy].orEmpty()
+            val counts = if (g.isEmpty()) "   none in view"
+            else "%4d %5d %4d".format(Locale.US, g.count { it.used }, g.count { it.cn0 > 0 }, g.size)
+            summary.append("%s %-8s %-7s %s\n".format(Locale.US, sy.flag, sy.name, sy.owner.take(7), counts))
+        }
+        summary.append("\nview = predicted above your horizon\nheard = signal received · used = in the fix")
+        satSummary.text = summary
+
+        val dim = Color.parseColor("#FF8A8F98")
+        val ok = Color.parseColor("#FF81C784")
+        val out = SpannableStringBuilder()
+        val sorted = sats.sortedWith(
+            compareByDescending<Sat> { it.used }.thenByDescending { it.cn0 }.thenBy { sys(it.type).order }
+        )
+        for (s in sorted) {
+            val sy = sys(s.type)
+            val sig = if (s.cn0 > 0) "%s %2d".format(Locale.US, bars(s.cn0), s.cn0.roundToInt()) else "  not heard"
+            val row = "%-4s %s %-7s %s  %2d° %-2s %s\n".format(
+                Locale.US, satId(s), flagFor(s), sy.name, sig, s.elev.roundToInt(), dir(s.azim), if (s.used) "✓" else ""
+            )
+            val start = out.length
+            out.append(row)
+            if (!s.used) out.setSpan(ForegroundColorSpan(dim), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            else out.setSpan(ForegroundColorSpan(ok), out.length - 2, out.length - 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        out.append("\nID · system · signal (dB-Hz: 40+ strong, under 20 weak) · height above horizon · direction · ✓ used")
+        satList.text = out
+    }
+
+    /** Usual published IDs: G = GPS, R = GLONASS, E = Galileo, C = BeiDou, J = QZSS, I = NavIC, S = SBAS PRN. */
+    private fun satId(s: Sat): String = when (s.type) {
+        GnssStatus.CONSTELLATION_QZSS -> if (s.svid >= 193) "J%02d".format(s.svid - 192) else "J%02d".format(s.svid)
+        GnssStatus.CONSTELLATION_SBAS -> "S%d".format(s.svid)
+        // GLONASS: 1..24 = orbital slot; 93..106 = only the frequency channel is known yet.
+        GnssStatus.CONSTELLATION_GLONASS -> if (s.svid in 1..24) "R%02d".format(s.svid) else "R?"
+        else -> sys(s.type).prefix + "%02d".format(s.svid)
+    }
+
+    /** SBAS satellites belong to different regional systems; India's GAGAN uses PRN 127, 128, 132. */
+    private fun flagFor(s: Sat) =
+        if (s.type == GnssStatus.CONSTELLATION_SBAS && s.svid in setOf(127, 128, 132)) "🇮🇳" else sys(s.type).flag
+
+    private fun bars(cn0: Float) = when {
+        cn0 >= 40 -> "▮▮▮▮"
+        cn0 >= 33 -> "▮▮▮▯"
+        cn0 >= 26 -> "▮▮▯▯"
+        cn0 >= 18 -> "▮▯▯▯"
+        else -> "▯▯▯▯"
+    }
+
+    private fun dir(az: Float) = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")[(((az + 22.5f) % 360f) / 45f).toInt() % 8]
+
+    private fun m(v: Double) ="%.1f m".format(Locale.US, v).replace('-', '−')
 
     private fun coord(v: Double, pos: String, neg: String) =
         "%.5f° %s".format(Locale.US, abs(v), if (v >= 0) pos else neg)
@@ -377,7 +487,29 @@ class MainActivity : Activity(), LocationListener {
             setPadding(dp(4), dp(18), dp(4), 0)
         })
 
+        root.addView(TextView(this).apply {
+            text = "Satellites"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(28), 0, dp(8))
+        })
+        satSummary = TextView(this).apply {
+            textSize = 13f
+            typeface = Typeface.MONOSPACE
+            setLineSpacing(0f, 1.2f)
+            setPadding(dp(4), 0, dp(4), dp(14))
+        }
+        root.addView(satSummary)
+        satList = TextView(this).apply {
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setLineSpacing(0f, 1.15f)
+            setPadding(dp(4), 0, dp(4), 0)
+        }
+        root.addView(satList)
+
         render()
+        renderSats()
         return ScrollView(this).apply { addView(root) }
     }
 }

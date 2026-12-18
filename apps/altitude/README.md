@@ -4,6 +4,7 @@ Personal Android app that shows the height above mean sea level from GPS, for th
 
 - One screen: height in metres (big), feet, vertical accuracy, live/lost GPS status with satellites used/seen, latitude/longitude.
 - Shows the working: GPS ellipsoid height `h`, geoid offset `N`, and `H = h − N`.
+- **Satellites** section (v1.1): per-system summary (GPS 🇺🇸, GLONASS 🇷🇺, Galileo 🇪🇺, BeiDou 🇨🇳, QZSS 🇯🇵, NavIC 🇮🇳, plus SBAS if present) with used/heard/in-view counts, and a list of every satellite: ID (G12, E07, C23…), signal strength (dB-Hz), height above horizon, direction, and whether it is in the fix. Data from `GnssStatus`; dual-band entries are merged per satellite.
 - "Open this spot in Google Maps" button: sends the current fix to Maps as a labelled pin through a `geo:` intent (no Maps SDK or API key).
 - Permissions: location only. **No internet permission**, no third-party libraries, no background service: GPS runs only while the screen is open.
 

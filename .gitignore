@@ -1,0 +1,19 @@
+# Raw device dumps (snapshots/) stay on this PC only and are never committed.
+# They contain personal data (Google account e-mails, notification text with phone
+# numbers, app-usage history, Wi-Fi details) and are not needed to undo anything:
+# every change and its restore command is in CHANGELOG.md, and the findings are in reports/.
+snapshots/
+
+# App builds and secrets (also covered by each app's own .gitignore)
+**/keystore/
+**/keystore.properties
+**/local.properties
+**/build/
+**/.gradle/
+**/.kotlin/
+*.apk
+*.jks
+
+# Local tooling
+.vscode/
+.idea/

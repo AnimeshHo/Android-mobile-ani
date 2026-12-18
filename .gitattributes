@@ -1,0 +1,4 @@
+# Keep shell scripts runnable on Linux/macOS and batch files on Windows
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary

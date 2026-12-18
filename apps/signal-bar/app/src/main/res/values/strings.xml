@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Signal Bar</string>
+    <string name="tile_label">Signal</string>
+    <string name="channel_name">Live signal</string>
+    <string name="channel_desc">Real mobile signal strength, updated live</string>
+</resources>
